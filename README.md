@@ -66,10 +66,15 @@ Scripts and external references for this are still WIP.
 
 As the model, during the contrastive training learns the similarity between the positive pairs (reducing effectively the  distance between their latent representation), similarity matrix is expected to resemble less of a noise-like pattern, and instead contain more structure, and most notably, feature two strongly positive diagonals that represent two differently augumented versions of the same sample (besides the main diagonal which is similarity of a sample with itself == 1)
 
-Image below shows a structure after 300 epochs of training.
+Image below shows a structure after ~60 epochs of training.
 
 <img width="1609" height="767" alt="similarity_matrix _training" src="https://github.com/user-attachments/assets/fd2267a7-e7f2-49d2-93db-c9dc078e665a" />
 Image: Similarity model of the untrained model (on the left), as well as the model after 300 Epoch of contrastive learning
+
+Exact training and validation loss evolution per epoch shown below:
+
+<img width="1501" height="817" alt="contrastive_loss_curve" src="https://github.com/user-attachments/assets/8edc2588-f399-4e9f-b71e-fb4c8bc330ab" />
+
 
 ## 🏗 Project Structure
 
