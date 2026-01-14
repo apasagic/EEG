@@ -21,20 +21,55 @@ def eeg_augment(x, noise_std=0.1, channel_dropout_p=0.25, scale_range=(0.7, 1.3)
     np.ndarray
         Augmented EEG signal.
     """
-    x = x.copy()
+def eeg_augment_torch(x, noise_std=0.1, channel_dropout_p=0.25, scale_range=(0.7, 1.3)):
+    """
+    Apply a set of augmentations to an EEG signal using PyTorch tensors.
+    
+    Parameters
+    ----------
+    x : torch.Tensor
+        Input EEG signal (batch_size, C, T) or (C, T).
+    noise_std : float, optional
+        Standard deviation of the additive Gaussian noise.
+    channel_dropout_p : float, optional
+        Probability of dropping a channel.
+    scale_range : tuple, optional
+        Range for random scaling.
+        
+    Returns
+    -------
+    torch.Tensor
+        Augmented EEG signal.
+    """
+    
+    x = x.clone()  # PyTorch equivalent of .copy()
+    device = x.device
+    
     # Random scale
-    s = np.random.uniform(*scale_range)
+    s = torch.empty(1, device=device).uniform_(*scale_range)  # * unpacking here too
+    if x.dim() == 3:  # batch dimension present
+        s = s.view(1, 1, 1)  # broadcast for (batch, channel, time)
+    else:  # no batch dimension
+        s = s.view(1, 1)    # broadcast for (channel, time)
     x = x * s
+    
     # Add gaussian noise
-    x = x + np.random.randn(*x.shape) * noise_std
+    noise = torch.randn_like(x) * noise_std
+    x = x + noise
+    
     # Channel dropout
     if channel_dropout_p > 0:
-        mask = (np.random.rand(x.shape[0]) > channel_dropout_p).astype(float)
-        x = x * mask[:, None]
-    # Jitter small time shift (circular)
-    if np.random.rand() < 0.2:
-        shift = np.random.randint(-5, 6)
-        x = np.roll(x, shift, axis=1)
+        if x.dim() == 3:  # batch dimension
+            mask = (torch.rand(x.shape[0], x.shape[1], 1, device=device) > channel_dropout_p).float()
+        else:  # no batch dimension
+            mask = (torch.rand(x.shape[0], 1, device=device) > channel_dropout_p).float()
+        x = x * mask
+    
+    # Temporal jitter (circular shift)
+    if torch.rand(1).item() < 0.2:
+        shift = torch.randint(-5, 6, (1,)).item()
+        x = torch.roll(x, shift, dims=-1)  # roll along time dimension
+    
     return x
 
 def random_time_mask(C, T, mask_ratio=0.4, min_patch=10, max_patch=40):

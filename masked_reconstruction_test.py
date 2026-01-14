@@ -48,8 +48,22 @@ print(f"Model initialized with input shape: {n_chans} channels, {n_times} time p
 def compute_reconstruction_metrics(original, reconstructed, mask):
     """Compute various metrics for reconstruction quality"""
     # Only compute metrics on masked regions
-    orig_masked = original[mask]
-    recon_masked = reconstructed[mask]
+    # Ensure mask matches the time dimension of the data
+    if mask.shape[0] != original.shape[-1]:
+        # Resize mask to match actual time dimension
+        mask_indices = np.where(mask)[0]
+        # Scale indices to match actual time dimension
+        scaled_indices = (mask_indices * original.shape[-1] / mask.shape[0]).astype(int)
+        # Create new mask for actual data shape
+        new_mask = np.zeros(original.shape[-1], dtype=bool)
+        valid_indices = scaled_indices[scaled_indices < original.shape[-1]]
+        new_mask[valid_indices] = True
+        mask = new_mask
+    
+    # Apply mask to all channels across time dimension
+    # original shape: (n_channels, n_times), mask shape: (n_times,)
+    orig_masked = original[:, mask].flatten()
+    recon_masked = reconstructed[:, mask].flatten()
     
     # MSE Loss
     mse = np.mean((orig_masked - recon_masked) ** 2)
@@ -141,7 +155,16 @@ def visualize_reconstruction_comparison(before_data, after_data, save_path="reco
         
         # Create masked version for visualization
         masked_signal = original.copy()
-        masked_signal[:, mask] = 0
+        # Handle mask dimension mismatch
+        if mask.shape[0] != original.shape[-1]:
+            mask_indices = np.where(mask)[0]
+            scaled_indices = (mask_indices * original.shape[-1] / mask.shape[0]).astype(int)
+            visual_mask = np.zeros(original.shape[-1], dtype=bool)
+            valid_indices = scaled_indices[scaled_indices < original.shape[-1]]
+            visual_mask[valid_indices] = True
+        else:
+            visual_mask = mask
+        masked_signal[:, visual_mask] = 0
         
         for ch in range(n_channels):
             row_idx = sample_idx * n_channels + ch
@@ -262,6 +285,8 @@ for epoch in range(n_epochs):
         total_loss += loss.item()
         num_batches += 1
         
+        print(f"Epoch: {epoch}, Batches Processed: {num_batches}, Current Batch Loss: {loss.item():.4f}", end='\r')
+
     avg_loss = total_loss / num_batches
     train_losses.append(avg_loss)
     print(f"Epoch {epoch+1}/{n_epochs}, Reconstruction Loss: {avg_loss:.4f}")
@@ -338,7 +363,16 @@ with torch.no_grad():
 
     # Create a masked version of the original signal for visualization
     masked_x = x_sample_np.copy()
-    masked_x[:, mask_np] = 0
+    # Handle mask dimension mismatch for visualization
+    if mask_np.shape[0] != x_sample_np.shape[-1]:
+        mask_indices = np.where(mask_np)[0]
+        scaled_indices = (mask_indices * x_sample_np.shape[-1] / mask_np.shape[0]).astype(int)
+        visual_mask = np.zeros(x_sample_np.shape[-1], dtype=bool)
+        valid_indices = scaled_indices[scaled_indices < x_sample_np.shape[-1]]
+        visual_mask[valid_indices] = True
+    else:
+        visual_mask = mask_np
+    masked_x[:, visual_mask] = 0
 
     # Plot the original, masked, and reconstructed signals
     n_plot_chans = 6

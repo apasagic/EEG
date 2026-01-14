@@ -1,14 +1,15 @@
 import numpy as np
 import torch
 import os
-
-def get_dir_size(path="."):
-    total = 0
-    for dirpath, dirnames, filenames in os.walk(path):
-        for f in filenames:
-            fp = os.path.join(dirpath, f)
-            total += os.path.getsize(fp)
-    return total
+from torch.utils.data import DataLoader, Dataset
+from eegdash.dataset import EEGChallengeDataset
+from joblib import Parallel, delayed
+import matplotlib.pyplot as plt
+from umap import UMAP
+import imageio
+import glob
+import os
+import mne
 
 
 def permute_along_axis(arr: np.ndarray, axis: int = 0) -> np.ndarray:
@@ -33,11 +34,7 @@ def permute_along_axis(arr: np.ndarray, axis: int = 0) -> np.ndarray:
     # Apply the permutation using np.take
     return arr.take(perm_indices, axis=axis)
 
-import matplotlib.pyplot as plt
-from umap import UMAP
-import imageio
-import glob
-import os
+
 
 def plot_umap(latent_vectors, epoch, save_dir):
     """
@@ -90,21 +87,26 @@ def create_gif(image_dir, gif_name):
         os.remove(f_path)
     os.rmdir(image_dir)
 
-def plot_training_loss(train_losses):
+def plot_training_loss(train_losses, val_losses=None):
     """
-    Generates and saves a plot of the training loss over epochs.
+    Generates and saves a plot of the training and validation loss over epochs.
     """
-    plt.figure(figsize=(10, 5))
-    plt.plot(train_losses)
-    plt.title("Contrastive Training Loss")
+    plt.figure(figsize=(12, 6))
+    epochs = range(1, len(train_losses) + 1)
+    
+    plt.plot(epochs, train_losses, 'b-', label='Training Loss', linewidth=2)
+    if val_losses is not None and len(val_losses) > 0:
+        plt.plot(epochs, val_losses, 'r-', label='Validation Loss', linewidth=2)
+        plt.legend()
+        
+    plt.title("Contrastive Learning - Training Progress")
     plt.xlabel("Epoch")
     plt.ylabel("Loss")
-    plt.savefig("contrastive_loss_curve.png")
+    plt.grid(True, alpha=0.3)
+    plt.savefig("contrastive_loss_curve.png", dpi=150, bbox_inches='tight')
+    plt.show()
+    print("Loss curve saved as contrastive_loss_curve.png")
 
-from torch.utils.data import DataLoader, Dataset
-from eegdash.dataset import EEGChallengeDataset
-from joblib import Parallel, delayed
-import mne
 
 class EEGDataset(Dataset):
     """Custom PyTorch Dataset for EEG data."""
@@ -116,6 +118,11 @@ class EEGDataset(Dataset):
 
     def __getitem__(self, idx):
         return torch.from_numpy(self.data[idx].copy()).float()
+
+#######################################
+## EEG Data Loading and Preprocessing ##
+####################################### 
+#Possibly unused. Check before removing.
 
 def get_eeg_data_loaders(data_dir, batch_size, load_data=False, save_data=False):
     """
@@ -175,3 +182,52 @@ def get_eeg_data_loaders(data_dir, batch_size, load_data=False, save_data=False)
         print("Data loaders saved successfully.")
         
     return train_loader, val_loader, test_loader
+
+
+def generate_visualizations(epoch, model, test_loader, device):
+    """
+    Generates and saves visualizations for the current epoch based on the defined settings.
+
+    This function is called at the end of each training epoch. It checks whether
+    visualizations should be generated for the current epoch based on the
+    `VISUALIZATION_EPOCH_INTERVAL`. If so, it computes the necessary data and
+    calls the appropriate plotting functions from `utils.py`.
+    """
+    # Skip visualization if the current epoch is not in the specified interval
+    if (epoch + 1) % VISUALIZATION_EPOCH_INTERVAL != 0:
+        return
+
+    print(f"\n--- Generating visualizations for epoch {epoch+1} ---")
+    model.eval()  # Set the model to evaluation mode
+    with torch.no_grad():  # Disable gradient calculations for efficiency
+        all_embeddings = []
+        positive_distances = []
+        
+        # Collect embeddings and positive pair distances from the test set
+        for x in test_loader:
+            x = x.to(device)
+            p1, p2 = model(x, augment=True)
+            all_embeddings.append(p1.cpu().numpy())
+            positive_distances.extend(torch.norm(p1 - p2, p=2, dim=1).cpu().numpy())
+
+        all_embeddings = np.concatenate(all_embeddings, axis=0)
+
+        # Generate UMAP plot if enabled
+        if GENERATE_UMAP:
+            print("Generating UMAP plot...")
+            plot_umap(all_embeddings, epoch, UMAP_DIR)
+
+        # Generate distance distribution plot if enabled
+        if GENERATE_DIST_PLOTS:
+            print("Generating distance distribution plot...")
+            negative_distances = []
+            n_samples = all_embeddings.shape[0]
+            # Generate negative pairs by sampling random embeddings
+            for i in range(n_samples):
+                j = np.random.randint(0, n_samples)
+                while i == j:  # Ensure the negative pair is not the same sample
+                    j = np.random.randint(0, n_samples)
+                dist = np.linalg.norm(all_embeddings[i] - all_embeddings[j])
+                negative_distances.append(dist)
+            
+            plot_distance_distribution(positive_distances, negative_distances, epoch, DIST_DIR)

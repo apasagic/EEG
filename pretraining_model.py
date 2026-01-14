@@ -1,9 +1,9 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from EEGNeX import EEGNeXExtractor
+from braindecode.models import EEGNeX
 import numpy as np
-from augmentations import eeg_augment, random_time_mask
+from augmentations import eeg_augment_torch, random_time_mask
 
 class EEGNeXForPretraining(nn.Module):
     def __init__(self, n_chans, n_times, sfreq, proj_dim=256, proj_hid_dim=512, decoder_hid_dim=128):
@@ -12,7 +12,7 @@ class EEGNeXForPretraining(nn.Module):
         self.n_times = n_times
 
         # Feature extractor
-        self.feature_extractor = EEGNeXExtractor(
+        self.feature_extractor = EEGNeX(
             n_chans=n_chans,
             n_outputs=8,  # Dummy value, will be replaced
             n_times=n_times,
@@ -46,21 +46,21 @@ class EEGNeXForPretraining(nn.Module):
         A flexible forward pass for both contrastive and masked pre-training.
         """
         if augment:
-            # GPU-based augmentations for efficiency
-            # 1. Scaling
-            s = torch.empty(x.size(0), 1, 1, device=x.device).uniform_(0.7, 1.3)
-            x_aug = x * s
+            ## GPU-based augmentations for efficiency
+            ## 1. Scaling
+            #s = torch.empty(x.size(0), 1, 1, device=x.device).uniform_(0.7, 1.3)
+            #x_aug = x * s
             
-            # 2. Additive Gaussian Noise
-            noise = torch.randn_like(x) * 0.1
-            x_aug = x_aug + noise
+            ## 2. Additive Gaussian Noise
+            #noise = torch.randn_like(x) * 0.1
+            #x_aug = x_aug + noise
             
             # Create two different augmented views
-            x1 = x_aug
-            x2 = x * torch.empty(x.size(0), 1, 1, device=x.device).uniform_(0.7, 1.3) + torch.randn_like(x) * 0.1
+            #x1 = x_aug
+            #x2 = x * torch.empty(x.size(0), 1, 1, device=x.device).uniform_(0.7, 1.3) + torch.randn_like(x) * 0.1
 
-            z1 = self.feature_extractor(x1)
-            z2 = self.feature_extractor(x2)
+            z1 = self.feature_extractor(eeg_augment_torch(x))
+            z2 = self.feature_extractor(eeg_augment_torch(x))
 
             p1 = self.contrastive_head(z1)
             p2 = self.contrastive_head(z2)
